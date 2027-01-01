@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 const pluginDirName = "com.sysmonitor.gauges.sdPlugin";
@@ -23,13 +23,10 @@ for (const file of requiredFiles) {
 }
 
 mkdirSync(distDir, { recursive: true });
-if (existsSync(outFile)) {
-  rmSync(outFile);
-}
-
-execFileSync("zip", ["-rq", outFile, pluginDirName, "-x", "*.DS_Store", "*.pdb", "*/logs/*"], {
-  stdio: "inherit",
-});
+execFileSync(process.execPath, [
+  path.resolve("node_modules/@elgato/cli/bin/streamdeck.mjs"),
+  "pack", pluginDirName, "--output", distDir, "--force",
+], { stdio: "inherit" });
 
 const sizeMb = (statSync(outFile).size / (1024 * 1024)).toFixed(2);
 console.log(`Packaged ${outFile} (${sizeMb} MB)`);

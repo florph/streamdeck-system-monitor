@@ -1,3 +1,4 @@
+import { Resvg } from "@resvg/resvg-js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -16,35 +17,35 @@ const icons = {
 </svg>`,
 
   "category-icon.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
-  <path d="M 12 40 A 18 18 0 1 1 44 40" fill="none" stroke="#E6E6E6" stroke-width="4" stroke-linecap="round"/>
-  <line x1="28" y1="30" x2="39" y2="20" stroke="#E6E6E6" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="28" cy="30" r="3.5" fill="#E6E6E6"/>
+  <path d="M 12 40 A 18 18 0 1 1 44 40" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <line x1="28" y1="30" x2="39" y2="20" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="28" cy="30" r="3.5" fill="#FFFFFF"/>
 </svg>`,
 
   "action-cpu.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <rect x="11" y="11" width="18" height="18" rx="3" fill="none" stroke="#38BDF8" stroke-width="2.6"/>
-  <rect x="16" y="16" width="8" height="8" rx="1" fill="#38BDF8"/>
-  <path d="M15 6v5M20 6v5M25 6v5M15 29v5M20 29v5M25 29v5M6 15h5M6 20h5M6 25h5M29 15h5M29 20h5M29 25h5" stroke="#9AA5B4" stroke-width="2" stroke-linecap="round"/>
+  <rect x="11" y="11" width="18" height="18" rx="3" fill="none" stroke="#FFFFFF" stroke-width="2.6"/>
+  <rect x="16" y="16" width="8" height="8" rx="1" fill="#FFFFFF"/>
+  <path d="M15 6v5M20 6v5M25 6v5M15 29v5M20 29v5M25 29v5M6 15h5M6 20h5M6 25h5M29 15h5M29 20h5M29 25h5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
 </svg>`,
 
   "action-gpu.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <rect x="6" y="11" width="28" height="18" rx="3" fill="none" stroke="#76B900" stroke-width="2.6"/>
-  <circle cx="15" cy="20" r="4.5" fill="none" stroke="#76B900" stroke-width="2.2"/>
-  <circle cx="26" cy="20" r="4.5" fill="none" stroke="#76B900" stroke-width="2.2"/>
+  <rect x="6" y="11" width="28" height="18" rx="3" fill="none" stroke="#FFFFFF" stroke-width="2.6"/>
+  <circle cx="15" cy="20" r="4.5" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+  <circle cx="26" cy="20" r="4.5" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
 </svg>`,
 
   "action-ram.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <rect x="6" y="12" width="28" height="14" rx="2.5" fill="none" stroke="#C084FC" stroke-width="2.6"/>
-  <rect x="10" y="16" width="5" height="6" fill="#C084FC"/>
-  <rect x="17.5" y="16" width="5" height="6" fill="#C084FC"/>
-  <rect x="25" y="16" width="5" height="6" fill="#C084FC"/>
-  <path d="M10 26v4M15 26v4M20 26v4M25 26v4M30 26v4" stroke="#9AA5B4" stroke-width="2" stroke-linecap="round"/>
+  <rect x="6" y="12" width="28" height="14" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2.6"/>
+  <rect x="10" y="16" width="5" height="6" fill="#FFFFFF"/>
+  <rect x="17.5" y="16" width="5" height="6" fill="#FFFFFF"/>
+  <rect x="25" y="16" width="5" height="6" fill="#FFFFFF"/>
+  <path d="M10 26v4M15 26v4M20 26v4M25 26v4M30 26v4" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
 </svg>`,
 
   "action-overview.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-  <rect x="7" y="9" width="26" height="5" rx="2.5" fill="#38BDF8"/>
-  <rect x="7" y="17.5" width="20" height="5" rx="2.5" fill="#76B900"/>
-  <rect x="7" y="26" width="23" height="5" rx="2.5" fill="#C084FC"/>
+  <rect x="7" y="9" width="26" height="5" rx="2.5" fill="#FFFFFF"/>
+  <rect x="7" y="17.5" width="20" height="5" rx="2.5" fill="#FFFFFF"/>
+  <rect x="7" y="26" width="23" height="5" rx="2.5" fill="#FFFFFF"/>
 </svg>`,
 
   "key-cpu.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
@@ -73,7 +74,14 @@ const icons = {
 };
 
 for (const [filename, content] of Object.entries(icons)) {
+  if (filename === "plugin-icon.svg") {
+    for (const [suffix, width] of [["", 256], ["@2x", 512]]) {
+      const icon = new Resvg(content, { fitTo: { mode: "width", value: width } });
+      writeFileSync(path.join(outDir, "plugin-icon" + suffix + ".png"), icon.render().asPng());
+    }
+    continue;
+  }
   writeFileSync(path.join(outDir, filename), content, "utf8");
 }
 
-console.log(`Generated ${Object.keys(icons).length} SVG icons in ${outDir}`);
+console.log(`Generated plugin PNGs and action SVGs in ${outDir}`);

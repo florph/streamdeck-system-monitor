@@ -8,7 +8,7 @@ Check CPU load, temperatures, NVIDIA GPU activity and memory usage on an Elgato 
 
 1. Open [Releases](../../releases/latest) and download **com.sysmonitor.gauges.streamDeckPlugin** under **Assets**.
 2. Double-click the file and accept the installation in Stream Deck.
-3. Drag a key from **System Monitor** onto your deck. Select the key to choose a ring, a graph or bars.
+3. Drag a key from **System Monitor Gauges** onto your deck. Select the key to choose a ring, a graph or bars.
 
 Requires Windows 10 or 11 on x64 and Stream Deck 6.5 or newer. Both Windows helpers include their .NET runtime. GPU readings use NVIDIA's NVML library and require a compatible NVIDIA driver.
 
@@ -16,7 +16,7 @@ Requires Windows 10 or 11 on x64 and Stream Deck 6.5 or newer. Both Windows help
 | --- | --- | --- |
 | CPU Gauge | Usage and temperature | Swap the main reading |
 | GPU Gauge | NVIDIA GPU usage and temperature | Swap the main reading |
-| RAM Gauge | Memory usage in percent and gigabytes | Cycle display styles |
+| RAM Gauge | Memory usage in percent and gigabytes | Swap the main reading |
 | All-in-One Dashboard | All three usage bars and both temperatures | Toggle °C and °F |
 
 ## Enable CPU temperature
@@ -31,7 +31,7 @@ If you already run HWiNFO with Shared Memory Support enabled or Core Temp, the p
 
 ## Build and test
 
-Use Node.js 22, npm, the .NET 10 SDK and the `zip` command on your PATH. The Windows x64 helpers can be cross-compiled.
+Use Node.js 22, npm and the .NET 10 SDK. The Windows x64 helpers can be cross-compiled.
 
 ```sh
 npm ci
@@ -40,6 +40,6 @@ npm run package
 npm test
 ```
 
-The installer is written to `dist/com.sysmonitor.gauges.streamDeckPlugin`. The tests check the packaged files, settings panels, sensor selection, sample transport and automatic startup configuration. Physical sensor readings, Windows elevation and scheduled task execution require Windows hardware to verify.
+The Elgato CLI validates and packages the plugin. The installer is written to `dist/com.sysmonitor.gauges.streamDeckPlugin`. The tests check the packaged files, settings panels, sensor selection, sample transport and automatic startup configuration. Physical sensor readings, Windows elevation and scheduled task execution require Windows hardware to verify.
 
 See [third-party notices](com.sysmonitor.gauges.sdPlugin/THIRD-PARTY-NOTICES.txt) for the bundled components and their licenses.

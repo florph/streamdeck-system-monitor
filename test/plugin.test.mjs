@@ -22,7 +22,13 @@ test("manifest.json is valid and all referenced files exist", () => {
   };
 
   checkAsset(manifest.CodePath);
-  checkAsset(manifest.Icon);
+  assert.equal(manifest.Category, manifest.Name);
+  for (const [suffix, size] of [["", 256], ["@2x", 512]]) {
+    const icon = readFileSync(path.join(pluginRoot, manifest.Icon + suffix + ".png"));
+    assert.equal(icon.toString("hex", 0, 8), "89504e470d0a1a0a");
+    assert.equal(icon.readUInt32BE(16), size);
+    assert.equal(icon.readUInt32BE(20), size);
+  }
   checkAsset(manifest.CategoryIcon);
 
   for (const action of manifest.Actions) {

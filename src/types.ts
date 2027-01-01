@@ -20,6 +20,7 @@ export type TelemetrySnapshot = {
   cpuPercent: number;
   cpuTempC?: number | null;
   cpuAutoStart?: boolean;
+  cpuReaderOutdated?: boolean;
   cpuReaderState?: "installing" | "removing" | "account" | "setupFailed" | "off" | "starting" | "active" | "declined" | "unsupported" | "failed";
   cpuTempSource: "builtin" | "hwinfo" | "coretemp" | "unavailable";
   cpuTempLabel?: string;

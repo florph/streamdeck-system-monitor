@@ -3,6 +3,7 @@ import streamDeck, {
   type KeyDownEvent,
   SingletonAction,
   type WillAppearEvent,
+  type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import {
   loadColor,
@@ -12,6 +13,7 @@ import {
   tempToGaugePercent,
 } from "../services/gauge-renderer.js";
 import { selectGpu } from "../services/gpu.js";
+import { SettingsCache } from "../services/settings-cache.js";
 import { telemetryService } from "../services/telemetry-service.js";
 import {
   formatTemp,
@@ -21,8 +23,18 @@ import {
   type TelemetrySnapshot,
 } from "../types.js";
 
+function gpuSecondaryText(
+  tempText: string,
+  vramPercent: number | null | undefined,
+): string {
+  if (vramPercent == null || !Number.isFinite(vramPercent)) return tempText;
+  const vram = `${Math.round(vramPercent)}%`;
+  return tempText === "--°" ? `${vram} VRAM` : `${tempText} · ${vram}`;
+}
+
 abstract class BaseMetricAction extends SingletonAction<MetricActionSettings> {
   private unsubscribe: (() => void) | null = null;
+  private readonly settingsCache = new SettingsCache<MetricActionSettings>();
   protected readonly supportsTempPrimary: boolean = true;
 
   protected abstract renderForSnapshot(
@@ -31,11 +43,17 @@ abstract class BaseMetricAction extends SingletonAction<MetricActionSettings> {
   ): string;
 
   override async onWillAppear(ev: WillAppearEvent<MetricActionSettings>): Promise<void> {
+    this.settingsCache.set(ev.action.id, ev.payload.settings);
     this.ensureSubscribed();
     await this.renderAction(ev.action, ev.payload.settings, telemetryService.getLatest());
   }
 
+  override onWillDisappear(ev: WillDisappearEvent<MetricActionSettings>): void {
+    this.settingsCache.delete(ev.action.id);
+  }
+
   override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<MetricActionSettings>): Promise<void> {
+    this.settingsCache.set(ev.action.id, ev.payload.settings);
     await this.renderAction(ev.action, ev.payload.settings, telemetryService.getLatest());
   }
 
@@ -50,6 +68,7 @@ abstract class BaseMetricAction extends SingletonAction<MetricActionSettings> {
       updated = { ...ev.payload.settings, style: nextStyle(ev.payload.settings.style ?? "ring") };
     }
 
+    this.settingsCache.set(ev.action.id, updated);
     await ev.action.setSettings(updated);
     await this.renderAction(ev.action, updated, telemetryService.getLatest());
   }
@@ -64,7 +83,11 @@ abstract class BaseMetricAction extends SingletonAction<MetricActionSettings> {
   private async refreshAll(snapshot: TelemetrySnapshot): Promise<void> {
     for (const act of this.actions) {
       try {
-        const settings = await act.getSettings();
+        let settings = this.settingsCache.get(act.id);
+        if (!settings) {
+          settings = await act.getSettings();
+          this.settingsCache.set(act.id, settings);
+        }
         await this.renderAction(act, settings, snapshot);
       } catch (err) {
         streamDeck.logger.debug("Failed to refresh metric action:", err);
@@ -94,8 +117,8 @@ export class CpuMonitorAction extends BaseMetricAction {
     const unit = settings.tempUnit === "F" ? "F" : "C";
     const pct = snapshot.ok ? Math.round(snapshot.cpuPercent) : null;
     const pctText = pct !== null ? `${pct}%` : "--%";
-    const tText = formatTemp(snapshot.cpuTempC, unit);
-    const tFill = tempToGaugePercent(snapshot.cpuTempC);
+    const tText = formatTemp(snapshot.ok ? snapshot.cpuTempC : null, unit);
+    const tFill = tempToGaugePercent(snapshot.ok ? snapshot.cpuTempC : null);
     const baseColor = "#38BDF8";
     const isTempPrimary = settings.primaryMetric === "temp";
 
@@ -104,7 +127,7 @@ export class CpuMonitorAction extends BaseMetricAction {
         label: settings.title?.trim() || "CPU TEMP",
         primaryText: tText,
         primaryFillPercent: tFill,
-        primaryColor: tempColor(snapshot.cpuTempC, baseColor),
+        primaryColor: tempColor(snapshot.ok ? snapshot.cpuTempC : null, baseColor),
         primaryBarLabel: "TEMP",
         secondaryText: pctText,
         secondaryFillPercent: pct,
@@ -124,7 +147,7 @@ export class CpuMonitorAction extends BaseMetricAction {
       primaryBarLabel: "LOAD",
       secondaryText: tText,
       secondaryFillPercent: tFill,
-      secondaryColor: tempColor(snapshot.cpuTempC, baseColor),
+      secondaryColor: tempColor(snapshot.ok ? snapshot.cpuTempC : null, baseColor),
       secondaryBarLabel: "TEMP",
       accentColor: baseColor,
       style: settings.style ?? "ring",
@@ -146,6 +169,7 @@ export class GpuMonitorAction extends BaseMetricAction {
     const pctText = pct !== null ? `${pct}%` : "--%";
     const tText = formatTemp(gpu?.gpuTempC, unit);
     const tFill = tempToGaugePercent(gpu?.gpuTempC);
+    const vram = gpu?.gpuVramPercent;
     const baseColor = "#76B900";
     const isTempPrimary = settings.primaryMetric === "temp";
 
@@ -156,7 +180,7 @@ export class GpuMonitorAction extends BaseMetricAction {
         primaryFillPercent: tFill,
         primaryColor: tempColor(gpu?.gpuTempC, baseColor),
         primaryBarLabel: "TEMP",
-        secondaryText: pctText,
+        secondaryText: gpuSecondaryText(pctText, vram),
         secondaryFillPercent: pct,
         secondaryColor: loadColor(pct, baseColor),
         secondaryBarLabel: "LOAD",
@@ -172,7 +196,7 @@ export class GpuMonitorAction extends BaseMetricAction {
       primaryFillPercent: pct,
       primaryColor: loadColor(pct, baseColor),
       primaryBarLabel: "LOAD",
-      secondaryText: tText,
+      secondaryText: gpuSecondaryText(tText, vram),
       secondaryFillPercent: tFill,
       secondaryColor: tempColor(gpu?.gpuTempC, baseColor),
       secondaryBarLabel: "TEMP",
@@ -237,8 +261,10 @@ export class RamMonitorAction extends BaseMetricAction {
 export class OverviewMonitorAction extends SingletonAction<OverviewActionSettings> {
   override readonly manifestId = "com.sysmonitor.gauges.overview";
   private unsubscribe: (() => void) | null = null;
+  private readonly settingsCache = new SettingsCache<OverviewActionSettings>();
 
   override async onWillAppear(ev: WillAppearEvent<OverviewActionSettings>): Promise<void> {
+    this.settingsCache.set(ev.action.id, ev.payload.settings);
     if (!this.unsubscribe) {
       this.unsubscribe = telemetryService.subscribe((snapshot) => {
         void this.refreshAll(snapshot);
@@ -247,13 +273,19 @@ export class OverviewMonitorAction extends SingletonAction<OverviewActionSetting
     await this.renderAction(ev.action, ev.payload.settings, telemetryService.getLatest());
   }
 
+  override onWillDisappear(ev: WillDisappearEvent<OverviewActionSettings>): void {
+    this.settingsCache.delete(ev.action.id);
+  }
+
   override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<OverviewActionSettings>): Promise<void> {
+    this.settingsCache.set(ev.action.id, ev.payload.settings);
     await this.renderAction(ev.action, ev.payload.settings, telemetryService.getLatest());
   }
 
   override async onKeyDown(ev: KeyDownEvent<OverviewActionSettings>): Promise<void> {
     const nextUnit = ev.payload.settings.tempUnit === "F" ? "C" : "F";
     const updated: OverviewActionSettings = { ...ev.payload.settings, tempUnit: nextUnit };
+    this.settingsCache.set(ev.action.id, updated);
     await ev.action.setSettings(updated);
     await this.renderAction(ev.action, updated, telemetryService.getLatest());
   }
@@ -261,7 +293,11 @@ export class OverviewMonitorAction extends SingletonAction<OverviewActionSetting
   private async refreshAll(snapshot: TelemetrySnapshot): Promise<void> {
     for (const act of this.actions) {
       try {
-        const settings = await act.getSettings();
+        let settings = this.settingsCache.get(act.id);
+        if (!settings) {
+          settings = await act.getSettings();
+          this.settingsCache.set(act.id, settings);
+        }
         await this.renderAction(act, settings, snapshot);
       } catch (err) {
         streamDeck.logger.debug("Failed to refresh OverviewMonitorAction:", err);
@@ -277,11 +313,11 @@ export class OverviewMonitorAction extends SingletonAction<OverviewActionSetting
     if (!act.isKey()) return;
     const gpu = selectGpu(snapshot, settings.gpuId);
     const svg = renderOverviewSvg({
-      cpuPercent: snapshot.cpuPercent,
-      cpuTempC: snapshot.cpuTempC,
+      cpuPercent: snapshot.ok ? snapshot.cpuPercent : null,
+      cpuTempC: snapshot.ok ? snapshot.cpuTempC : null,
       gpuPercent: gpu?.gpuPercent,
       gpuTempC: gpu?.gpuTempC,
-      ramPercent: snapshot.ramPercent,
+      ramPercent: snapshot.ok ? snapshot.ramPercent : null,
       tempUnit: settings.tempUnit === "F" ? "F" : "C",
     });
     await act.setImage(svg);

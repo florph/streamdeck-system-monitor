@@ -4,35 +4,89 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import streamDeck from "@elgato/streamdeck";
+import { CpuCommandQueue, type CpuReaderCommand } from "./cpu-commands.js";
 import { GpuHistory } from "./gpu.js";
+import {
+  EMPTY_SNAPSHOT,
+  RESTART_DELAY_MS,
+  SNAPSHOT_STALE_MS,
+  WATCHDOG_INTERVAL_MS,
+  isSnapshotStale,
+  parseSnapshotLine,
+  staleSnapshot,
+} from "./snapshot.js";
 import type { TelemetrySnapshot } from "../types.js";
 
 const HISTORY_LENGTH = 30;
 
 type Listener = (snapshot: TelemetrySnapshot) => void;
 
-class TelemetryService {
+export type TelemetryServiceOptions = {
+  platform?: NodeJS.Platform;
+  helperPath?: string;
+  helperExists?: (path: string) => boolean;
+  spawnHelper?: (helperPath: string) => ChildProcess;
+  now?: () => number;
+  staleMs?: number;
+  watchdogIntervalMs?: number;
+  restartDelayMs?: number;
+  log?: {
+    warn: (...args: unknown[]) => void;
+    error: (...args: unknown[]) => void;
+  };
+};
+
+function defaultHelperPath(): string {
+  return path.join(path.dirname(fileURLToPath(import.meta.url)), "SysMonitorHelper.exe");
+}
+
+function defaultSpawn(helperPath: string): ChildProcess {
+  return spawn(helperPath, ["--stream", "--interval", "1000", "--controls"], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+}
+
+export class TelemetryService {
   private child: ChildProcess | null = null;
   private restartTimer: NodeJS.Timeout | null = null;
+  private watchdogTimer: NodeJS.Timeout | null = null;
   private listeners = new Set<Listener>();
-  private latest: TelemetrySnapshot = {
-    ok: false,
-    cpuPercent: 0,
-    cpuTempC: null,
-    cpuTempSource: "unavailable",
-    gpuPercent: null,
-    gpuTempC: null,
-    gpuVramPercent: null,
-    gpuName: null,
-    ramPercent: 0,
-    ramUsedGb: 0,
-    ramTotalGb: 0,
-  };
+  private latest: TelemetrySnapshot = { ...EMPTY_SNAPSHOT };
+  private lastValidAt = 0;
+  private generation = 0;
+  private starting = false;
+  private readonly commands = new CpuCommandQueue();
 
   private cpuHistory: number[] = [];
   private cpuTempHistory: number[] = [];
   readonly gpuHistory = new GpuHistory();
   private ramHistory: number[] = [];
+
+  private readonly platform: NodeJS.Platform;
+  private readonly helperPath: string;
+  private readonly helperExists: (path: string) => boolean;
+  private readonly spawnHelper: (helperPath: string) => ChildProcess;
+  private readonly now: () => number;
+  private readonly staleMs: number;
+  private readonly watchdogIntervalMs: number;
+  private readonly restartDelayMs: number;
+  private readonly log: NonNullable<TelemetryServiceOptions["log"]>;
+
+  constructor(options: TelemetryServiceOptions = {}) {
+    this.platform = options.platform ?? process.platform;
+    this.helperPath = options.helperPath ?? defaultHelperPath();
+    this.helperExists = options.helperExists ?? existsSync;
+    this.spawnHelper = options.spawnHelper ?? defaultSpawn;
+    this.now = options.now ?? Date.now;
+    this.staleMs = options.staleMs ?? SNAPSHOT_STALE_MS;
+    this.watchdogIntervalMs = options.watchdogIntervalMs ?? WATCHDOG_INTERVAL_MS;
+    this.restartDelayMs = options.restartDelayMs ?? RESTART_DELAY_MS;
+    this.log = options.log ?? {
+      warn: (...args) => streamDeck.logger.warn(...args),
+      error: (...args) => streamDeck.logger.error(...args),
+    };
+  }
 
   public getLatest(): TelemetrySnapshot {
     return this.latest;
@@ -57,108 +111,170 @@ class TelemetryService {
     };
   }
 
-  public controlCpuReader(command: "start-cpu" | "stop-cpu" | "install-cpu" | "remove-cpu"): void {
-    const input = this.child?.stdin;
-    if (input?.writable) input.write(command + "\n");
+  public controlCpuReader(command: CpuReaderCommand): void {
+    this.commands.enqueue(command);
+    this.flushCommands();
   }
 
   public start(): void {
-    if (this.child) return;
+    if (this.child || this.starting) return;
 
-    if (process.platform !== "win32") {
-      this.latest = {
-        ...this.latest,
-        ok: false,
-        error: "System Monitor requires Windows.",
-      };
+    if (this.platform !== "win32") {
+      this.latest = staleSnapshot(this.latest, "System Monitor requires Windows.");
       this.notify();
       return;
     }
 
-    const currentDir = path.dirname(fileURLToPath(import.meta.url));
-    const helperPath = path.join(currentDir, "SysMonitorHelper.exe");
-    if (!existsSync(helperPath)) {
-      this.latest = {
-        ...this.latest,
-        ok: false,
-        error: `SysMonitorHelper.exe not found at ${helperPath}`,
-      };
-      streamDeck.logger.error(this.latest.error);
+    if (!this.helperExists(this.helperPath)) {
+      this.latest = staleSnapshot(this.latest, `SysMonitorHelper.exe not found at ${this.helperPath}`);
+      this.log.error(this.latest.error);
       this.notify();
       return;
     }
 
+    this.starting = true;
+    const generation = ++this.generation;
     try {
-      const child = spawn(helperPath, ["--stream", "--interval", "1000", "--controls"], {
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+      const child = this.spawnHelper(this.helperPath);
       this.child = child;
-      child.stdin.on("error", (err) => streamDeck.logger.warn("Sensor controls unavailable:", err));
+      this.lastValidAt = this.now();
+      child.stdin?.on("error", (err) => this.log.warn("Sensor controls unavailable:", err));
+      child.stdin?.on("drain", () => this.flushCommands());
+      this.flushCommands();
+      this.startWatchdog(generation);
+
+      if (!child.stdout) {
+        this.log.error("SysMonitorHelper stdout is unavailable");
+        child.kill();
+        return;
+      }
 
       const rl = createInterface({ input: child.stdout });
       rl.on("line", (line) => {
+        if (this.child !== child || generation !== this.generation) return;
         const trimmed = line.trim();
         if (!trimmed) return;
-        try {
-          const parsed = JSON.parse(trimmed) as TelemetrySnapshot;
-          if (parsed.cpuTempSource !== this.latest.cpuTempSource ||
-              parsed.cpuTempLabel !== this.latest.cpuTempLabel || !Number.isFinite(parsed.cpuTempC)) {
-            this.cpuTempHistory.length = 0;
-          }
-          this.gpuHistory.update(parsed);
-          this.latest = parsed;
-          if (parsed.ok) {
-            this.pushHistory(this.cpuHistory, parsed.cpuPercent ?? 0);
-            if (Number.isFinite(parsed.cpuTempC)) {
-              this.pushHistory(this.cpuTempHistory, this.tempToScale(parsed.cpuTempC));
-            }
-            this.pushHistory(this.ramHistory, parsed.ramPercent ?? 0);
-          }
-          this.notify();
-        } catch (err) {
-          streamDeck.logger.warn("Invalid telemetry JSON:", err);
+        const parsed = parseSnapshotLine(trimmed);
+        if (!parsed) {
+          this.log.warn("Invalid telemetry JSON");
+          return;
         }
+        if (parsed.cpuTempSource !== this.latest.cpuTempSource ||
+            parsed.cpuTempLabel !== this.latest.cpuTempLabel || !Number.isFinite(parsed.cpuTempC)) {
+          this.cpuTempHistory.length = 0;
+        }
+        this.gpuHistory.update(parsed);
+        this.latest = parsed;
+        this.lastValidAt = this.now();
+        if (parsed.ok) {
+          this.pushHistory(this.cpuHistory, parsed.cpuPercent ?? 0);
+          if (Number.isFinite(parsed.cpuTempC)) {
+            this.pushHistory(this.cpuTempHistory, this.tempToScale(parsed.cpuTempC));
+          }
+          this.pushHistory(this.ramHistory, parsed.ramPercent ?? 0);
+        } else {
+          this.clearUsageHistory();
+        }
+        this.notify();
       });
 
-      child.stderr.on("data", (chunk: Buffer) => {
+      child.stderr?.on("data", (chunk: Buffer) => {
         const msg = chunk.toString("utf8").trim();
         if (msg) {
-          streamDeck.logger.error("SysMonitorHelper stderr:", msg);
+          this.log.error("SysMonitorHelper stderr:", msg);
         }
       });
 
       child.on("exit", (code) => {
         rl.close();
-        if (this.child !== child) return;
+        if (this.child !== child || generation !== this.generation) return;
         this.child = null;
-        this.cpuTempHistory.length = 0;
-        this.latest = { ...this.latest, ok: false, gpus: [], gpuName: null, gpuPercent: null, gpuTempC: null, gpuVramPercent: null, cpuTempC: null, cpuTempLabel: undefined, cpuReaderState: "off", cpuTempSource: "unavailable" };
-        this.gpuHistory.update(this.latest);
+        this.clearWatchdog();
+        this.markStale();
         this.notify();
         if (this.listeners.size > 0) {
-          streamDeck.logger.warn(`SysMonitorHelper exited with code ${code}, restarting in 2s...`);
-          this.restartTimer = setTimeout(() => {
-            this.restartTimer = null;
-            if (this.listeners.size > 0) {
-              this.start();
-            }
-          }, 2000);
+          this.log.warn(`SysMonitorHelper exited with code ${code}, restarting in ${this.restartDelayMs}ms...`);
+          this.scheduleRestart();
         }
       });
     } catch (err) {
-      streamDeck.logger.error("Failed to spawn SysMonitorHelper:", err);
+      this.child = null;
+      this.log.error("Failed to spawn SysMonitorHelper:", err);
+      this.markStale();
+      this.notify();
+      if (this.listeners.size > 0) this.scheduleRestart();
+    } finally {
+      this.starting = false;
     }
   }
 
   public stop(): void {
+    this.generation += 1;
+    this.clearRestartTimer();
+    this.clearWatchdog();
+    this.commands.clear();
+    if (this.child) {
+      const child = this.child;
+      this.child = null;
+      child.kill();
+    }
+  }
+
+  private flushCommands(): void {
+    const input = this.child?.stdin;
+    this.commands.flush((command) => {
+      if (!input?.writable) return false;
+      return input.write(command + "\n");
+    });
+  }
+
+  private startWatchdog(generation: number): void {
+    this.clearWatchdog();
+    this.watchdogTimer = setInterval(() => {
+      if (generation !== this.generation || !this.child) return;
+      if (!isSnapshotStale(this.lastValidAt, this.now(), this.staleMs)) return;
+      this.log.warn("SysMonitorHelper stopped writing snapshots, restarting...");
+      this.markStale();
+      this.notify();
+      const hung = this.child;
+      hung.kill();
+    }, this.watchdogIntervalMs);
+  }
+
+  private scheduleRestart(): void {
+    if (this.restartTimer || this.listeners.size === 0) return;
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      if (this.listeners.size > 0) {
+        this.start();
+      }
+    }, this.restartDelayMs);
+  }
+
+  private markStale(): void {
+    this.cpuTempHistory.length = 0;
+    this.clearUsageHistory();
+    this.latest = staleSnapshot(this.latest);
+    this.gpuHistory.update(this.latest);
+    this.lastValidAt = 0;
+  }
+
+  private clearUsageHistory(): void {
+    this.cpuHistory.length = 0;
+    this.ramHistory.length = 0;
+  }
+
+  private clearRestartTimer(): void {
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
     }
-    if (this.child) {
-      this.child.kill();
-      this.child = null;
+  }
+
+  private clearWatchdog(): void {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
     }
   }
 
@@ -179,7 +295,7 @@ class TelemetryService {
       try {
         listener(this.latest);
       } catch (err) {
-        streamDeck.logger.error("Telemetry listener error:", err);
+        this.log.error("Telemetry listener error:", err);
       }
     }
   }

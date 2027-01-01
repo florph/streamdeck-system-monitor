@@ -8,7 +8,7 @@ Robustness and quality fixes for System Monitor Gauges v1.4.0. Package and manif
 - Telemetry marks data stale and restarts the helper if snapshots stop for about 4 seconds.
 - Incomplete helper snapshots are rejected after JSON parsing. Malformed lines are still skipped.
 - CPU reader commands are queued while the helper is restarting and flushed when stdin is writable again. A backpressured `write()` is treated as sent so a command is not written twice.
-- GPU re-enumeration keeps the existing NVML session when the DXGI adapter set is unchanged.
+- GPU re-enumeration keeps the existing NVML session when the original DXGI adapter ids match the newly enumerated set.
 - Auto-start detects a plugin/Program Files reader mismatch and asks the user to disable and re-enable auto-start. A leftover Program Files folder from a failed install can be recovered without weakening the existing security checks.
 - GPU adapters are re-enumerated every 5 seconds. Multiple NVIDIA GPUs are matched to NVML by PCI address. VRAM is shown on the GPU gauge and inspector.
 - Action settings are cached from appear, settings updates and key presses instead of calling `getSettings()` on every 1 Hz tick.

@@ -72,6 +72,13 @@ internal sealed class GpuMonitor : IDisposable
 
     internal static double? Temperature(uint tenths) => tenths is > 0 and <= 1500 ? tenths / 10.0 : null;
 
+    internal static bool DxgiIdsUnchanged(IEnumerable<string> previousIds, IEnumerable<string> nextIds)
+    {
+        var previous = previousIds.Where(id => !IsNvmlOnlyId(id)).ToHashSet();
+        var next = nextIds.Where(id => !IsNvmlOnlyId(id)).ToHashSet();
+        return previous.SetEquals(next);
+    }
+
     // Pair NVML devices to DXGI adapters by PCI bus/device/function. Never fall
     // back to NVML index order when more than one NVIDIA GPU is present.
     internal static int? MatchNvmlDevice(
@@ -104,6 +111,7 @@ internal sealed class GpuMonitor : IDisposable
     private void RefreshAdapters()
     {
         var previous = adapters.ToDictionary(adapter => adapter.Id);
+        var previousDxgiIds = previous.Keys.Where(id => !IsNvmlOnlyId(id)).ToArray();
         var next = new List<Adapter>();
         try
         {
@@ -130,8 +138,7 @@ internal sealed class GpuMonitor : IDisposable
         }
         catch (Exception ex) { Console.Error.WriteLine($"GPU enumeration unavailable: {ex.Message}"); }
 
-        var previousDxgiIds = previous.Keys.Where(id => !IsNvmlOnlyId(id)).ToHashSet();
-        bool dxgiUnchanged = previousDxgiIds.SetEquals(next.Select(adapter => adapter.Id));
+        bool dxgiUnchanged = DxgiIdsUnchanged(previousDxgiIds, next.Select(adapter => adapter.Id));
         if (dxgiUnchanged && nvml != null)
         {
             foreach (var leftover in previous.Values)

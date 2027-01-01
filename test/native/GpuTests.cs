@@ -95,4 +95,19 @@ public class GpuTests
         Assert.Null(GpuMonitor.MatchNvmlDevice(1, 0, 0, devices, new HashSet<int>()));
         Assert.Equal(0, GpuMonitor.MatchNvmlDevice(1, 0, 1, devices, new HashSet<int>()));
     }
+
+    [Fact]
+    public void UnchangedDxgiIdsIgnoreNvmlFallbackAdapters()
+    {
+        Assert.True(GpuMonitor.DxgiIdsUnchanged(
+            ["10de-2204-00000000-01:00.0", "nvml-0"],
+            ["10de-2204-00000000-01:00.0"]));
+        Assert.True(GpuMonitor.DxgiIdsUnchanged(
+            ["amd", "intel"],
+            ["intel", "amd"]));
+        Assert.False(GpuMonitor.DxgiIdsUnchanged(["amd"], ["amd", "intel"]));
+        Assert.False(GpuMonitor.DxgiIdsUnchanged(["amd"], []));
+        // Leftover ids after a keep-loop are not the original adapter set.
+        Assert.False(GpuMonitor.DxgiIdsUnchanged([], ["amd"]));
+    }
 }

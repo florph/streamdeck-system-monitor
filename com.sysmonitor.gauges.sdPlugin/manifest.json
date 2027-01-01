@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "System Monitor Gauges",
+  "Version": "1.3.0.0",
+  "Author": "System Monitor Gauges",
+  "Description": "Real-time graphical CPU Temp & %, GPU Temp & %, and RAM % gauges and sparkline graphs.",
+  "UUID": "com.sysmonitor.gauges",
+  "Category": "System Monitor",
+  "CategoryIcon": "imgs/category-icon",
+  "Icon": "imgs/plugin-icon",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.5"
+  },
+  "Nodejs": {
+    "Version": "20"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "com.sysmonitor.gauges.cpu",
+      "Name": "CPU Gauge",
+      "Tooltip": "Live graphical CPU Usage % and Temperature (press key to switch Ring / Graph / Bars).",
+      "Icon": "imgs/action-cpu",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/metric.html",
+      "States": [
+        {
+          "Image": "imgs/key-cpu",
+          "TitleAlignment": "middle"
+        }
+      ]
+    },
+    {
+      "UUID": "com.sysmonitor.gauges.gpu",
+      "Name": "GPU Gauge",
+      "Tooltip": "Live graphical GPU Usage % and Temperature (press key to switch Ring / Graph / Bars).",
+      "Icon": "imgs/action-gpu",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/metric.html",
+      "States": [
+        {
+          "Image": "imgs/key-gpu",
+          "TitleAlignment": "middle"
+        }
+      ]
+    },
+    {
+      "UUID": "com.sysmonitor.gauges.ram",
+      "Name": "RAM Gauge",
+      "Tooltip": "Live graphical RAM Usage % and GB Used (press key to switch Ring / Graph / Bars).",
+      "Icon": "imgs/action-ram",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/metric.html",
+      "States": [
+        {
+          "Image": "imgs/key-ram",
+          "TitleAlignment": "middle"
+        }
+      ]
+    },
+    {
+      "UUID": "com.sysmonitor.gauges.overview",
+      "Name": "All-in-One Dashboard",
+      "Tooltip": "Compact live CPU, GPU, and RAM bars + temperatures on a single key (press to toggle °C/°F).",
+      "Icon": "imgs/action-overview",
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "ui/overview.html",
+      "States": [
+        {
+          "Image": "imgs/key-overview",
+          "TitleAlignment": "middle"
+        }
+      ]
+    }
+  ]
+}

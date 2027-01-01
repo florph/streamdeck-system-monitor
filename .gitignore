@@ -1,0 +1,12 @@
+node_modules/
+bin/
+obj/
+dist/
+logs/
+*.streamDeckPlugin
+.env
+.env.*
+.DS_Store
+*.user
+.vs/
+.idea/

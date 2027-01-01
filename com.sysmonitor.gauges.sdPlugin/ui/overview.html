@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>All-in-One Dashboard</title>
+  <style>
+    :root {
+      --bg: #2d2d2d;
+      --surface: #363636;
+      --border: #484848;
+      --text: #e6e6e6;
+      --muted: #9b9b9b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 10px 12px 18px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", -apple-system, sans-serif;
+      font-size: 12px;
+    }
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .row label {
+      width: 96px;
+      text-align: right;
+      color: #cfcfcf;
+    }
+    select {
+      flex: 1;
+      background: #242424;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 7px;
+      font-size: 12px;
+    }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .cpu-button {
+      margin-top: 10px;
+      padding: 6px 10px;
+      background: #276591;
+      color: white;
+      font: inherit;
+      font-weight: 600;
+      border: 1px solid #4085b5;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    #cpu-control { background: #444; border-color: #666; }
+    .cpu-button:disabled { opacity: .6; cursor: default; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="title">Dashboard Settings</div>
+    <div class="row">
+      <label for="tempUnit">Temp Unit</label>
+      <select id="tempUnit">
+        <option value="C">Celsius (°C)</option>
+        <option value="F">Fahrenheit (°F)</option>
+      </select>
+    </div>
+    <div class="hint">
+      Displays live CPU % + Temp, GPU % + Temp, and RAM % bars on one key. Press the key to toggle °C / °F.
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="title">CPU Temp Source</div>
+    <strong id="live-src">--</strong>
+    <div class="hint" id="temp-hint">Waiting for sensor data…</div>
+    <button id="cpu-auto" class="cpu-button" type="button" disabled>Enable auto-start</button>
+    <button id="cpu-control" class="cpu-button" type="button" disabled>Start once</button>
+    <div class="hint" id="cpu-auto-hint"></div>
+  </div>
+
+  <script src="cpu-source.js"></script>
+  <script>
+    let ws = null;
+    let piUuid = null;
+    let settings = {};
+    const unitEl = document.getElementById("tempUnit");
+
+    unitEl.addEventListener("change", () => {
+      settings = { ...settings, tempUnit: unitEl.value };
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ event: "setSettings", context: piUuid, payload: settings }));
+      }
+    });
+
+    window.connectElgatoStreamDeckSocket = function (port, uuid, registerEvent, _info, actionInfo) {
+      piUuid = uuid;
+      try {
+        connectCpuControl(actionInfo);
+        settings = JSON.parse(actionInfo).payload?.settings || {};
+      } catch {
+        settings = {};
+      }
+      unitEl.value = settings.tempUnit === "F" ? "F" : "C";
+
+      ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ event: registerEvent, uuid }));
+      };
+      ws.onmessage = (evt) => {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch { return; }
+        if (msg.event === "didReceiveSettings") {
+          settings = msg.payload?.settings || {};
+          unitEl.value = settings.tempUnit === "F" ? "F" : "C";
+        } else if (msg.event === "sendToPropertyInspector" && msg.payload?.type === "telemetry") {
+          renderCpuSource(msg.payload.snapshot);
+        }
+      };
+    };
+  </script>
+</body>
+</html>

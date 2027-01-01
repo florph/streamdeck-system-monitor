@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
+  <rect x="4" y="4" width="136" height="136" rx="18" fill="#101318" stroke="#252B36" stroke-width="3"/>
+  <text x="72" y="64" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="800" fill="#F4F7FB">SYSTEM</text>
+  <text x="72" y="92" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#38BDF8">CPU · GPU · RAM</text>
+</svg>

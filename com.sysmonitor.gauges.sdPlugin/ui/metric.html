@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>System Monitor Gauge</title>
+  <style>
+    :root {
+      --bg: #2d2d2d;
+      --surface: #363636;
+      --border: #484848;
+      --text: #e6e6e6;
+      --muted: #9b9b9b;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 10px 12px 18px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", -apple-system, sans-serif;
+      font-size: 12px;
+    }
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    .row label {
+      width: 96px;
+      text-align: right;
+      color: #cfcfcf;
+      flex-shrink: 0;
+    }
+    select, input[type="text"] {
+      flex: 1;
+      background: #242424;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 7px;
+      font-size: 12px;
+      outline: none;
+    }
+    .live-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .stat-box {
+      background: #252525;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 6px 8px;
+    }
+    .stat-label { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 13px; font-weight: 700; margin-top: 2px; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+    .cpu-button {
+      margin-top: 10px;
+      padding: 6px 10px;
+      background: #276591;
+      color: white;
+      font: inherit;
+      font-weight: 600;
+      border: 1px solid #4085b5;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    #cpu-control { background: #444; border-color: #666; }
+    .cpu-button:disabled { opacity: .6; cursor: default; }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <div class="title">Gauge Appearance</div>
+    <div class="row">
+      <label for="primaryMetric">Primary View</label>
+      <select id="primaryMetric">
+        <option value="percent">Usage % Primary (Big %)</option>
+        <option value="temp">Temperature Primary (Big °C / °F)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="style">Graph Style</label>
+      <select id="style">
+        <option value="ring">Ring Gauge (Circular Arc)</option>
+        <option value="graph">Live Sparkline Graph</option>
+        <option value="bars">Dual Bar Gauge</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="pressAction">On Key Press</label>
+      <select id="pressAction">
+        <option value="swapPrimary">Swap % / Temp Primary</option>
+        <option value="cycleStyle">Cycle Ring / Graph / Bars</option>
+      </select>
+    </div>
+    <div class="row" id="temp-unit-row">
+      <label for="tempUnit">Temp Unit</label>
+      <select id="tempUnit">
+        <option value="C">Celsius (°C)</option>
+        <option value="F">Fahrenheit (°F)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="title">Custom Label</label>
+      <input type="text" id="title" maxlength="10" placeholder="Auto (CPU / GPU / RAM)" />
+    </div>
+    <div class="hint">
+      Tip: Use two keys (one set to Temp Primary, one to % Primary) or press a single key to flip between them.
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="title">Live Sensors</div>
+    <div class="live-grid">
+      <div class="stat-box">
+        <div class="stat-label">CPU</div>
+        <div class="stat-val" id="live-cpu">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">GPU</div>
+        <div class="stat-val" id="live-gpu">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">RAM</div>
+        <div class="stat-val" id="live-ram">--</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">CPU Temp Source</div>
+        <div class="stat-val" id="live-src">--</div>
+      </div>
+    </div>
+    <div class="hint" id="temp-hint">
+      Waiting for sensor data…
+    </div>
+    <button id="cpu-auto" class="cpu-button" type="button" disabled>Enable auto-start</button>
+    <button id="cpu-control" class="cpu-button" type="button" disabled>Start once</button>
+    <div class="hint" id="cpu-auto-hint"></div>
+  </div>
+
+  <script src="cpu-source.js"></script>
+  <script>
+    let ws = null;
+    let piUuid = null;
+    let settings = {};
+
+    const primaryEl = document.getElementById("primaryMetric");
+    const styleEl = document.getElementById("style");
+    const pressEl = document.getElementById("pressAction");
+    const unitEl = document.getElementById("tempUnit");
+    const titleEl = document.getElementById("title");
+
+    function persist() {
+      settings = {
+        ...settings,
+        primaryMetric: primaryEl.value,
+        style: styleEl.value,
+        pressAction: pressEl.value,
+        tempUnit: unitEl.value,
+        title: titleEl.value.trim(),
+      };
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ event: "setSettings", context: piUuid, payload: settings }));
+      }
+    }
+
+    primaryEl.addEventListener("change", persist);
+    styleEl.addEventListener("change", persist);
+    pressEl.addEventListener("change", persist);
+    unitEl.addEventListener("change", persist);
+    titleEl.addEventListener("input", persist);
+
+    function applySettings(s) {
+      settings = s || {};
+      primaryEl.value = settings.primaryMetric === "temp" ? "temp" : "percent";
+      styleEl.value = settings.style || "ring";
+      pressEl.value = settings.pressAction || "swapPrimary";
+      unitEl.value = settings.tempUnit === "F" ? "F" : "C";
+      titleEl.value = settings.title || "";
+    }
+
+    function fmtTemp(c) {
+      if (c === null || c === undefined) return "--°";
+      if (unitEl.value === "F") return `${Math.round((c * 9) / 5 + 32)}°F`;
+      return `${Math.round(c)}°C`;
+    }
+
+    function renderTelemetry(snap) {
+      renderCpuSource(snap);
+      if (!snap?.ok) {
+        for (const id of ["live-cpu", "live-gpu", "live-ram"]) {
+          document.getElementById(id).textContent = "--";
+        }
+        return;
+      }
+      document.getElementById("live-cpu").textContent = `${Math.round(snap.cpuPercent)}% · ${fmtTemp(snap.cpuTempC)}`;
+      const gPct = snap.gpuPercent != null ? `${Math.round(snap.gpuPercent)}%` : "--%";
+      document.getElementById("live-gpu").textContent = `${gPct} · ${fmtTemp(snap.gpuTempC)}`;
+      document.getElementById("live-ram").textContent = `${Math.round(snap.ramPercent)}% (${snap.ramUsedGb}/${Math.round(snap.ramTotalGb)}G)`;
+    }
+
+    window.connectElgatoStreamDeckSocket = function (port, uuid, registerEvent, _info, actionInfo) {
+      piUuid = uuid;
+      try {
+        connectCpuControl(actionInfo);
+        const parsed = JSON.parse(actionInfo);
+        if (parsed.action === "com.sysmonitor.gauges.ram") {
+          primaryEl.options[1].textContent = "GB Used Primary (Big GB)";
+          pressEl.options[0].textContent = "Swap % / GB Primary";
+          document.getElementById("temp-unit-row").style.display = "none";
+        }
+        applySettings(parsed.payload?.settings || {});
+      } catch {
+        applySettings({});
+      }
+
+      ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ event: registerEvent, uuid }));
+      };
+      ws.onmessage = (evt) => {
+        let msg;
+        try { msg = JSON.parse(evt.data); } catch { return; }
+        if (msg.event === "didReceiveSettings") {
+          applySettings(msg.payload?.settings || {});
+        } else if (msg.event === "sendToPropertyInspector" && msg.payload?.type === "telemetry") {
+          renderTelemetry(msg.payload.snapshot);
+        }
+      };
+    };
+  </script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Name": "System Monitor Gauges",
-  "Version": "1.4.0.0",
+  "Version": "1.4.1.0",
   "Author": "florph",
   "Description": "Track CPU, GPU and RAM usage on separate keys or one dashboard. Supports AMD, Intel and NVIDIA graphics.",
   "UUID": "com.sysmonitor.gauges",

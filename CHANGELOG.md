@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
-Robustness and quality fixes for System Monitor Gauges v1.4.0. Package and manifest versions stay at 1.4.0 until the next release.
+Robustness and quality fixes for System Monitor Gauges.
 
 - All-in-One Dashboard honours helper failure and shows `--%` instead of `0%` or stale CPU/RAM values.
 - Telemetry marks data stale and restarts the helper if snapshots stop for about 4 seconds.

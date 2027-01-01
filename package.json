@@ -1,6 +1,6 @@
 {
   "name": "sysmonitor-gauges-streamdeck",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "license": "MIT",
   "description": "Elgato Stream Deck plugin showing CPU, AMD/Intel/NVIDIA GPU and RAM gauges with live sparkline graphs.",
   "type": "module",

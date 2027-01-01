@@ -29,12 +29,14 @@ function renderGpuSource(snapshot) {
     gpuHint.textContent = !snapshot?.ok ? "Waiting for GPU data…" :
       !selected ? (id ? "Saved GPU unavailable. Select another GPU or Automatic." : "No supported GPU detected.") :
       selected.name + (selected.gpuTempC == null ? " · Temperature unavailable" : "") +
-      (selected.gpuPercent == null ? " · Usage unavailable" : "");
+      (selected.gpuPercent == null ? " · Usage unavailable" : "") +
+      (selected.gpuVramPercent == null ? "" : " · VRAM " + Math.round(selected.gpuVramPercent) + "%");
   }
   const live = document.getElementById("live-gpu");
   if (live) {
     const pct = selected?.gpuPercent == null ? "--%" : Math.round(selected.gpuPercent) + "%";
-    live.textContent = pct + " · " + formatGpuTemp(selected?.gpuTempC);
+    const vram = selected?.gpuVramPercent == null ? "" : " · " + Math.round(selected.gpuVramPercent) + "% VRAM";
+    live.textContent = pct + " · " + formatGpuTemp(selected?.gpuTempC) + vram;
   }
 }
 

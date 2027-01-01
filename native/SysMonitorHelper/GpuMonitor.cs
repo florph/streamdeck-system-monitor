@@ -5,6 +5,8 @@ namespace SysMonitorHelper;
 
 internal sealed record GpuReading(string Id, string Name, double? GpuPercent, double? GpuTempC, double? GpuVramPercent);
 
+internal readonly record struct NvmlIdentity(int Index, uint? Bus, uint? Device, uint? Function, string? Name);
+
 internal sealed class EngineUsage(int count)
 {
     private readonly long?[] previous = new long?[count];
@@ -29,39 +31,34 @@ internal sealed class EngineUsage(int count)
 
 internal sealed class GpuMonitor : IDisposable
 {
+    internal const int RefreshIntervalMs = 5000;
+
     private readonly List<Adapter> adapters = [];
-    private readonly NvmlGpuSensor? nvml;
+    private NvmlGpuSensor? nvml;
+    private readonly Dictionary<string, NvmlGpuSensor.Device> nvmlByAdapter = [];
+    private readonly Stopwatch refreshClock = Stopwatch.StartNew();
 
     public GpuMonitor()
     {
-        try
-        {
-            var devices = Enumerate();
-            for (int i = 0; i < devices.Count; i++)
-            {
-                try { adapters.Add(new Adapter(devices[i], i)); }
-                catch (Exception ex) { Console.Error.WriteLine($"GPU {i} unavailable: {ex.Message}"); }
-            }
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"GPU enumeration unavailable: {ex.Message}"); }
-
-        // The NVML reader targets device zero. Never pair that device with an
-        // arbitrary DXGI adapter on machines with multiple NVIDIA GPUs.
-        int nvidiaCount = adapters.Count(a => a.Nvidia);
-        if (nvidiaCount <= 1)
-        {
-            try { nvml = NvmlGpuSensor.TryCreate(); }
-            catch (Exception ex) { Console.Error.WriteLine($"NVML unavailable: {ex.Message}"); }
-        }
-        if (nvml != null && nvidiaCount == 0) adapters.Add(new Adapter(nvml.GpuName));
+        RefreshAdapters();
     }
 
     public GpuReading[] Read()
     {
+        if (refreshClock.ElapsedMilliseconds >= RefreshIntervalMs)
+        {
+            RefreshAdapters();
+            refreshClock.Restart();
+        }
+
         var readings = new List<(GpuReading Value, ulong Dedicated)>();
         foreach (var adapter in adapters)
         {
-            try { readings.Add((adapter.Read(adapter.Nvidia ? nvml : null), adapter.VideoBytes)); }
+            try
+            {
+                nvmlByAdapter.TryGetValue(adapter.Id, out var native);
+                readings.Add((adapter.Read(native, nvml), adapter.VideoBytes));
+            }
             catch (Exception) { readings.Add((new(adapter.Id, adapter.Name, null, null, null), adapter.VideoBytes)); }
         }
         return Order(readings);
@@ -75,10 +72,108 @@ internal sealed class GpuMonitor : IDisposable
 
     internal static double? Temperature(uint tenths) => tenths is > 0 and <= 1500 ? tenths / 10.0 : null;
 
+    // Pair NVML devices to DXGI adapters by PCI bus/device/function. Never fall
+    // back to NVML index order when more than one NVIDIA GPU is present.
+    internal static int? MatchNvmlDevice(
+        uint? bus,
+        uint? device,
+        uint? function,
+        IReadOnlyList<NvmlIdentity> devices,
+        IReadOnlySet<int> used)
+    {
+        if (bus is null || device is null) return null;
+        foreach (var candidate in devices)
+        {
+            if (used.Contains(candidate.Index)) continue;
+            if (candidate.Bus != bus || candidate.Device != device) continue;
+            if (function is not null && candidate.Function is not null && candidate.Function != function) continue;
+            return candidate.Index;
+        }
+        return null;
+    }
+
     public void Dispose()
     {
         foreach (var adapter in adapters) adapter.Dispose();
+        adapters.Clear();
+        nvmlByAdapter.Clear();
         nvml?.Dispose();
+        nvml = null;
+    }
+
+    private void RefreshAdapters()
+    {
+        var previous = adapters.ToDictionary(adapter => adapter.Id);
+        var next = new List<Adapter>();
+        try
+        {
+            var devices = Enumerate();
+            for (int i = 0; i < devices.Count; i++)
+            {
+                Adapter? created = null;
+                try
+                {
+                    created = new Adapter(devices[i], i);
+                    if (previous.Remove(created.Id, out var existing))
+                    {
+                        created.Dispose();
+                        next.Add(existing);
+                    }
+                    else next.Add(created);
+                }
+                catch (Exception ex)
+                {
+                    created?.Dispose();
+                    Console.Error.WriteLine($"GPU {i} unavailable: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"GPU enumeration unavailable: {ex.Message}"); }
+
+        foreach (var leftover in previous.Values) leftover.Dispose();
+        adapters.Clear();
+        adapters.AddRange(next);
+        RefreshNvml();
+    }
+
+    private void RefreshNvml()
+    {
+        nvmlByAdapter.Clear();
+        nvml?.Dispose();
+        nvml = null;
+        try { nvml = NvmlGpuSensor.TryCreate(); }
+        catch (Exception ex) { Console.Error.WriteLine($"NVML unavailable: {ex.Message}"); }
+        if (nvml is null) return;
+
+        var identities = nvml.Devices
+            .Select(device => new NvmlIdentity(device.Index, device.Bus, device.PciDevice, device.Function, device.Name))
+            .ToArray();
+        var used = new HashSet<int>();
+        foreach (var adapter in adapters.Where(adapter => adapter.Nvidia))
+        {
+            int? match = MatchNvmlDevice(adapter.PciBus, adapter.PciDevice, adapter.PciFunction, identities, used);
+            if (match is int index)
+            {
+                used.Add(index);
+                nvmlByAdapter[adapter.Id] = nvml.Devices.First(device => device.Index == index);
+            }
+        }
+
+        // Preserve the previous single-NVIDIA behaviour when PCI addresses are missing.
+        var unmatchedNvidia = adapters.Where(adapter => adapter.Nvidia && !nvmlByAdapter.ContainsKey(adapter.Id)).ToArray();
+        if (unmatchedNvidia.Length == 1 && nvml.Devices.Count == 1 && used.Count == 0)
+            nvmlByAdapter[unmatchedNvidia[0].Id] = nvml.Devices[0];
+
+        // Keep the historical NVML-only adapter when DXGI reports no NVIDIA GPU.
+        if (adapters.All(adapter => !adapter.Nvidia))
+        {
+            foreach (var device in nvml.Devices)
+            {
+                var fallback = new Adapter(device.Name, device.Index);
+                adapters.Add(fallback);
+                nvmlByAdapter[fallback.Id] = device;
+            }
+        }
     }
 
     private sealed class Adapter : IDisposable
@@ -92,10 +187,13 @@ internal sealed class GpuMonitor : IDisposable
         public string Name { get; }
         public bool Nvidia { get; }
         public ulong VideoBytes { get; }
+        public uint? PciBus { get; }
+        public uint? PciDevice { get; }
+        public uint? PciFunction { get; }
 
-        public Adapter(string? name)
+        public Adapter(string? name, int index = 0)
         {
-            Id = "nvml-0";
+            Id = index == 0 ? "nvml-0" : $"nvml-{index}";
             Name = name ?? "NVIDIA GPU";
             Nvidia = true;
         }
@@ -110,8 +208,15 @@ internal sealed class GpuMonitor : IDisposable
             if (D3DKMTOpenAdapterFromLuid(ref open) == 0) handle = open.Handle;
             try
             {
-                var address = Query(handle, InfoType.AdapterAddress, out Address pci)
-                    ? $"{pci.Bus:x2}:{pci.Device:x2}.{pci.Function}" : $"index-{index}";
+                string address;
+                if (Query(handle, InfoType.AdapterAddress, out Address pci))
+                {
+                    PciBus = pci.Bus;
+                    PciDevice = pci.Device;
+                    PciFunction = pci.Function;
+                    address = $"{pci.Bus:x2}:{pci.Device:x2}.{pci.Function}";
+                }
+                else address = $"index-{index}";
                 Id = $"{device.Vendor:x4}-{device.Device:x4}-{device.Subsystem:x8}-{address}";
                 if (Stats(luid, StatType.Adapter, 0, out var stats))
                 {
@@ -148,9 +253,11 @@ internal sealed class GpuMonitor : IDisposable
             return limit > 0 ? Math.Round(Math.Min(100, used * 100 / limit), 1) : null;
         }
 
-        public GpuReading Read(NvmlGpuSensor? native)
+        public GpuReading Read(NvmlGpuSensor.Device? native, NvmlGpuSensor? library)
         {
-            var (load, temp, vram) = native?.Read() ?? (null, null, null);
+            var (load, temp, vram) = native is not null && library is not null
+                ? library.Read(native)
+                : (null, null, null);
             if (handle != 0 || times.Length > 0)
             {
                 var windowsLoad = ReadLoad();

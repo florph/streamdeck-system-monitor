@@ -45,7 +45,10 @@ function renderCpuSource(snapshot) {
     failed: cpuAutoStart ? "Automatic startup failed. Try Start now or disable and re-enable auto-start." :
       "The built-in reader stopped. Check Windows driver permissions and try again.",
   };
+  const outdated = snapshot?.cpuReaderOutdated === true
+    ? "The installed auto-start reader does not match this plugin version. Disable auto-start, then enable it again."
+    : "";
   const sensor = available ? "CPU sensor · " + snapshot.cpuTempLabel : "";
-  hint.textContent = [sensor, messages[state]].filter(Boolean).join(" — ") ||
+  hint.textContent = [outdated, sensor, messages[state]].filter(Boolean).join(" — ") ||
     (cpuAutoStart ? "Reader paused until the next plugin launch." : "Use the built-in reader to show CPU temperature on all keys.");
 }

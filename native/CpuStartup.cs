@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Xml.Linq;
 
@@ -12,6 +13,26 @@ internal sealed record CpuStartup(string Sid, string ProgramFiles)
     public string Reader => Path.Combine(Folder, "SysMonitorCpu.exe");
     public string Pipe => $"Auto-{Sid}-{Process.GetCurrentProcess().SessionId}";
     public bool Installed => File.Exists(Reader);
+
+    public static bool IsReparsePoint(string path) =>
+        (Directory.Exists(path) || File.Exists(path)) &&
+        (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    // Recover a leftover Program Files folder from a crashed install. Never
+    // follow a reparse point, and never accept a caller-supplied path.
+    public static bool CanRecoverInstallFolder(bool folderExists, bool isReparsePoint) =>
+        folderExists && !isReparsePoint;
+
+    public static bool ReadersMatch(string pluginReader, string installedReader)
+    {
+        if (!File.Exists(pluginReader) || !File.Exists(installedReader)) return true;
+        var plugin = new FileInfo(pluginReader);
+        var installed = new FileInfo(installedReader);
+        if (plugin.Length != installed.Length) return false;
+        return SHA256.HashData(File.ReadAllBytes(pluginReader))
+            .AsSpan()
+            .SequenceEqual(SHA256.HashData(File.ReadAllBytes(installedReader)));
+    }
 
     [SupportedOSPlatform("windows")]
     public static CpuStartup ForUser()

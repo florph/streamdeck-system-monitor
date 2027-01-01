@@ -67,4 +67,32 @@ public class GpuTests
         var readings = GpuMonitor.Order([(intel, 128), (offline, 16384), (radeon, 8192)]);
         Assert.Equal(new[] { radeon, intel, offline }, readings);
     }
+
+    [Fact]
+    public void MatchesNvmlDevicesByPciAddressInsteadOfIndex()
+    {
+        NvmlIdentity[] devices =
+        [
+            new(0, 1, 0, 0, "NVIDIA A"),
+            new(1, 5, 0, 0, "NVIDIA B"),
+        ];
+        var used = new HashSet<int>();
+        Assert.Equal(1, GpuMonitor.MatchNvmlDevice(5, 0, 0, devices, used));
+        used.Add(1);
+        Assert.Equal(0, GpuMonitor.MatchNvmlDevice(1, 0, 0, devices, used));
+        Assert.Null(GpuMonitor.MatchNvmlDevice(9, 0, 0, devices, used));
+        Assert.Null(GpuMonitor.MatchNvmlDevice(null, 0, 0, devices, used));
+        Assert.True(NvmlGpuSensor.TryParseBusId("00000000:05:00.0", out uint bus, out uint device, out uint function));
+        Assert.Equal(5u, bus);
+        Assert.Equal(0u, device);
+        Assert.Equal(0u, function);
+    }
+
+    [Fact]
+    public void DoesNotPairTheWrongNvmlFunction()
+    {
+        NvmlIdentity[] devices = [new(0, 1, 0, 1, "NVIDIA")];
+        Assert.Null(GpuMonitor.MatchNvmlDevice(1, 0, 0, devices, new HashSet<int>()));
+        Assert.Equal(0, GpuMonitor.MatchNvmlDevice(1, 0, 1, devices, new HashSet<int>()));
+    }
 }

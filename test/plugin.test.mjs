@@ -135,6 +135,8 @@ for (const panel of ["metric", "overview"]) {
     assert.equal(sent.pop().payload.type, "remove-cpu");
     send({ ...sample, cpuAutoStart: false, cpuReaderState: "off" });
     assert.equal(auto.textContent, "Enable auto-start");
+    send({ ...sample, cpuAutoStart: true, cpuReaderOutdated: true, cpuReaderState: "active", cpuTempSource: "builtin", cpuTempC: 54, cpuTempLabel: "CPU Package" });
+    assert.match(elements.get("temp-hint").textContent, /Disable auto-start, then enable it again/);
   });
 }
 
@@ -142,7 +144,7 @@ for (const panel of ["metric", "overview"]) {
   test(panel + " selects AMD or Intel and preserves a missing card", async () => {
     const { elements, sent, send } = await inspector(panel, panel === "metric" ? "gpu" : "overview",
       { gpuId: "intel", tempUnit: "F", style: "ring" });
-    const amd = { id: "amd", name: "AMD Radeon", gpuPercent: 65, gpuTempC: 50 };
+    const amd = { id: "amd", name: "AMD Radeon", gpuPercent: 65, gpuTempC: 50, gpuVramPercent: 42 };
     const intel = { id: "intel", name: "Intel Arc", gpuPercent: 0 };
     const sample = { ok: true, cpuPercent: 24, ramPercent: 25, ramUsedGb: 4, ramTotalGb: 16 };
     const select = elements.get("gpu-id");
@@ -164,8 +166,8 @@ for (const panel of ["metric", "overview"]) {
     assert.deepEqual(sent.pop(), { event: "setSettings", context: "test", payload: {
       gpuId: "amd", tempUnit: "F", style: "ring",
     } });
-    assert.equal(hint.textContent, "AMD Radeon");
-    if (live) assert.equal(live.textContent, "65% · 122°F");
+    assert.equal(hint.textContent, "AMD Radeon · VRAM 42%");
+    if (live) assert.equal(live.textContent, "65% · 122°F · 42% VRAM");
     select.value = "";
     select.change();
     send({ ...sample, gpus: [intel, amd] });

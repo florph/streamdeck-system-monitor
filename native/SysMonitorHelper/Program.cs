@@ -17,6 +17,7 @@ internal sealed class TelemetrySnapshotDto
     public double? GpuPercent { get; set; }
     public double? GpuTempC { get; set; }
     public double? GpuVramPercent { get; set; }
+    public GpuReading[] Gpus { get; set; } = [];
     public string? GpuName { get; set; }
     public double RamPercent { get; set; }
     public double RamUsedGb { get; set; }
@@ -55,7 +56,7 @@ internal static class Program
         try
         {
             var cpuRam = new CpuRamSensor();
-            using var gpu = NvmlGpuSensor.TryCreate();
+            using var gpu = new GpuMonitor();
 
             var reader = new DirectCpuReader();
             if (stream && args.Contains("--controls") && Console.IsInputRedirected)
@@ -88,14 +89,15 @@ internal static class Program
 
     private static TelemetrySnapshotDto ReadSnapshot(
         CpuRamSensor cpuRam,
-        NvmlGpuSensor? gpu,
+        GpuMonitor gpu,
         DirectCpuReader reader)
     {
         double cpuPct = cpuRam.ReadCpuPercent();
         var (ramPct, ramUsed, ramTotal) = cpuRam.ReadRam();
         var status = reader.Current;
         var cpuTemp = status.Reading ?? CpuTempSensor.Read();
-        var (gLoad, gTemp, gVram) = gpu is not null ? gpu.Read() : (null, null, null);
+        var readings = gpu.Read();
+        var selected = readings.FirstOrDefault();
 
         return new TelemetrySnapshotDto
         {
@@ -106,10 +108,11 @@ internal static class Program
             CpuReaderState = status.State,
             CpuAutoStart = reader.AutoStart,
             CpuTempLabel = cpuTemp?.Label,
-            GpuPercent = gLoad,
-            GpuTempC = gTemp,
-            GpuVramPercent = gVram,
-            GpuName = gpu?.GpuName,
+            Gpus = readings,
+            GpuPercent = selected?.GpuPercent,
+            GpuTempC = selected?.GpuTempC,
+            GpuVramPercent = selected?.GpuVramPercent,
+            GpuName = selected?.Name,
             RamPercent = ramPct,
             RamUsedGb = ramUsed,
             RamTotalGb = ramTotal,

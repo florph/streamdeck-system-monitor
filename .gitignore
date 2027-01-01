@@ -10,3 +10,4 @@ logs/
 *.user
 .vs/
 .idea/
+/com.sysmonitor.gauges.sdPlugin/LICENSE.txt

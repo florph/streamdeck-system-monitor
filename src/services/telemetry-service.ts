@@ -4,6 +4,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import streamDeck from "@elgato/streamdeck";
+import { GpuHistory } from "./gpu.js";
 import type { TelemetrySnapshot } from "../types.js";
 
 const HISTORY_LENGTH = 30;
@@ -30,19 +31,16 @@ class TelemetryService {
 
   private cpuHistory: number[] = [];
   private cpuTempHistory: number[] = [];
-  private gpuHistory: number[] = [];
-  private gpuTempHistory: number[] = [];
+  readonly gpuHistory = new GpuHistory();
   private ramHistory: number[] = [];
 
   public getLatest(): TelemetrySnapshot {
     return this.latest;
   }
 
-  public getHistory(metric: "cpu" | "cpuTemp" | "gpu" | "gpuTemp" | "ram"): number[] {
+  public getHistory(metric: "cpu" | "cpuTemp" | "ram"): number[] {
     if (metric === "cpu") return this.cpuHistory;
     if (metric === "cpuTemp") return this.cpuTempHistory;
-    if (metric === "gpu") return this.gpuHistory;
-    if (metric === "gpuTemp") return this.gpuTempHistory;
     return this.ramHistory;
   }
 
@@ -108,14 +106,13 @@ class TelemetryService {
               parsed.cpuTempLabel !== this.latest.cpuTempLabel || !Number.isFinite(parsed.cpuTempC)) {
             this.cpuTempHistory.length = 0;
           }
+          this.gpuHistory.update(parsed);
           this.latest = parsed;
           if (parsed.ok) {
             this.pushHistory(this.cpuHistory, parsed.cpuPercent ?? 0);
             if (Number.isFinite(parsed.cpuTempC)) {
               this.pushHistory(this.cpuTempHistory, this.tempToScale(parsed.cpuTempC));
             }
-            this.pushHistory(this.gpuHistory, parsed.gpuPercent ?? 0);
-            this.pushHistory(this.gpuTempHistory, this.tempToScale(parsed.gpuTempC));
             this.pushHistory(this.ramHistory, parsed.ramPercent ?? 0);
           }
           this.notify();
@@ -136,7 +133,8 @@ class TelemetryService {
         if (this.child !== child) return;
         this.child = null;
         this.cpuTempHistory.length = 0;
-        this.latest = { ...this.latest, ok: false, cpuTempC: null, cpuTempLabel: undefined, cpuReaderState: "off", cpuTempSource: "unavailable" };
+        this.latest = { ...this.latest, ok: false, gpus: [], gpuName: null, gpuPercent: null, gpuTempC: null, gpuVramPercent: null, cpuTempC: null, cpuTempLabel: undefined, cpuReaderState: "off", cpuTempSource: "unavailable" };
+        this.gpuHistory.update(this.latest);
         this.notify();
         if (this.listeners.size > 0) {
           streamDeck.logger.warn(`SysMonitorHelper exited with code ${code}, restarting in 2s...`);

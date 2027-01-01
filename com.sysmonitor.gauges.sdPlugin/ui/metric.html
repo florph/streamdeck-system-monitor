@@ -91,6 +91,13 @@
 <body>
   <div class="section">
     <div class="title">Gauge Appearance</div>
+    <div id="gpu-row" hidden style="margin-bottom: 10px">
+      <div class="row">
+        <label for="gpu-id">Graphics card</label>
+        <select id="gpu-id" style="min-width: 0"><option value="">Automatic</option></select>
+      </div>
+      <div class="hint" id="gpu-hint">Waiting for GPU data…</div>
+    </div>
     <div class="row">
       <label for="primaryMetric">Primary View</label>
       <select id="primaryMetric">
@@ -157,6 +164,7 @@
     <div class="hint" id="cpu-auto-hint"></div>
   </div>
 
+  <script src="gpu-source.js"></script>
   <script src="cpu-source.js"></script>
   <script>
     let ws = null;
@@ -196,6 +204,7 @@
       pressEl.value = settings.pressAction || "swapPrimary";
       unitEl.value = settings.tempUnit === "F" ? "F" : "C";
       titleEl.value = settings.title || "";
+      renderGpuSource(lastGpuSnapshot);
     }
 
     function fmtTemp(c) {
@@ -206,6 +215,7 @@
 
     function renderTelemetry(snap) {
       renderCpuSource(snap);
+      renderGpuSource(snap);
       if (!snap?.ok) {
         for (const id of ["live-cpu", "live-gpu", "live-ram"]) {
           document.getElementById(id).textContent = "--";
@@ -213,8 +223,6 @@
         return;
       }
       document.getElementById("live-cpu").textContent = `${Math.round(snap.cpuPercent)}% · ${fmtTemp(snap.cpuTempC)}`;
-      const gPct = snap.gpuPercent != null ? `${Math.round(snap.gpuPercent)}%` : "--%";
-      document.getElementById("live-gpu").textContent = `${gPct} · ${fmtTemp(snap.gpuTempC)}`;
       document.getElementById("live-ram").textContent = `${Math.round(snap.ramPercent)}% (${snap.ramUsedGb}/${Math.round(snap.ramTotalGb)}G)`;
     }
 
@@ -222,6 +230,7 @@
       piUuid = uuid;
       try {
         connectCpuControl(actionInfo);
+        connectGpuSelector(JSON.parse(actionInfo).action);
         const parsed = JSON.parse(actionInfo);
         if (parsed.action === "com.sysmonitor.gauges.ram") {
           primaryEl.options[1].textContent = "GB Used Primary (Big GB)";

@@ -11,6 +11,7 @@ import {
   tempColor,
   tempToGaugePercent,
 } from "../services/gauge-renderer.js";
+import { selectGpu } from "../services/gpu.js";
 import { telemetryService } from "../services/telemetry-service.js";
 import {
   formatTemp,
@@ -140,13 +141,11 @@ export class GpuMonitorAction extends BaseMetricAction {
     settings: MetricActionSettings
   ): string {
     const unit = settings.tempUnit === "F" ? "F" : "C";
-    const pct =
-      snapshot.ok && snapshot.gpuPercent !== null && snapshot.gpuPercent !== undefined
-        ? Math.round(snapshot.gpuPercent)
-        : null;
+    const gpu = selectGpu(snapshot, settings.gpuId);
+    const pct = gpu?.gpuPercent == null ? null : Math.round(gpu.gpuPercent);
     const pctText = pct !== null ? `${pct}%` : "--%";
-    const tText = formatTemp(snapshot.gpuTempC, unit);
-    const tFill = tempToGaugePercent(snapshot.gpuTempC);
+    const tText = formatTemp(gpu?.gpuTempC, unit);
+    const tFill = tempToGaugePercent(gpu?.gpuTempC);
     const baseColor = "#76B900";
     const isTempPrimary = settings.primaryMetric === "temp";
 
@@ -155,7 +154,7 @@ export class GpuMonitorAction extends BaseMetricAction {
         label: settings.title?.trim() || "GPU TEMP",
         primaryText: tText,
         primaryFillPercent: tFill,
-        primaryColor: tempColor(snapshot.gpuTempC, baseColor),
+        primaryColor: tempColor(gpu?.gpuTempC, baseColor),
         primaryBarLabel: "TEMP",
         secondaryText: pctText,
         secondaryFillPercent: pct,
@@ -163,7 +162,7 @@ export class GpuMonitorAction extends BaseMetricAction {
         secondaryBarLabel: "LOAD",
         accentColor: baseColor,
         style: settings.style ?? "ring",
-        history: telemetryService.getHistory("gpuTemp"),
+        history: telemetryService.gpuHistory.get(gpu, "temperature"),
       });
     }
 
@@ -175,11 +174,11 @@ export class GpuMonitorAction extends BaseMetricAction {
       primaryBarLabel: "LOAD",
       secondaryText: tText,
       secondaryFillPercent: tFill,
-      secondaryColor: tempColor(snapshot.gpuTempC, baseColor),
+      secondaryColor: tempColor(gpu?.gpuTempC, baseColor),
       secondaryBarLabel: "TEMP",
       accentColor: baseColor,
       style: settings.style ?? "ring",
-      history: telemetryService.getHistory("gpu"),
+      history: telemetryService.gpuHistory.get(gpu, "load"),
     });
   }
 }
@@ -276,11 +275,12 @@ export class OverviewMonitorAction extends SingletonAction<OverviewActionSetting
     snapshot: TelemetrySnapshot
   ): Promise<void> {
     if (!act.isKey()) return;
+    const gpu = selectGpu(snapshot, settings.gpuId);
     const svg = renderOverviewSvg({
       cpuPercent: snapshot.cpuPercent,
       cpuTempC: snapshot.cpuTempC,
-      gpuPercent: snapshot.gpuPercent,
-      gpuTempC: snapshot.gpuTempC,
+      gpuPercent: gpu?.gpuPercent,
+      gpuTempC: gpu?.gpuTempC,
       ramPercent: snapshot.ramPercent,
       tempUnit: settings.tempUnit === "F" ? "F" : "C",
     });

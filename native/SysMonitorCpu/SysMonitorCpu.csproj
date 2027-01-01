@@ -18,4 +18,9 @@
     <Compile Include="../CpuSample.cs" Link="CpuSample.cs" />
     <Compile Include="../CpuStartup.cs" Link="CpuStartup.cs" />
   </ItemGroup>
+  <!-- Incremental single-file publishes can skip copying the native sidecars. -->
+  <Target Name="PublishMonoPosixHelpers" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <Copy SourceFiles="$(TargetDir)MonoPosixHelper.dll;$(TargetDir)libMonoPosixHelper.dll"
+          DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

@@ -1,9 +1,9 @@
 {
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Name": "System Monitor Gauges",
-  "Version": "1.3.1.0",
+  "Version": "1.4.0.0",
   "Author": "florph",
-  "Description": "Track CPU and NVIDIA GPU temperatures, processor load and RAM usage on individual keys or one dashboard.",
+  "Description": "Track CPU, GPU and RAM usage on separate keys or one dashboard. Supports AMD, Intel and NVIDIA graphics.",
   "UUID": "com.sysmonitor.gauges",
   "Category": "System Monitor Gauges",
   "CategoryIcon": "imgs/category-icon",
@@ -42,7 +42,7 @@
     {
       "UUID": "com.sysmonitor.gauges.gpu",
       "Name": "GPU Gauge",
-      "Tooltip": "See NVIDIA GPU load and temperature. Press to swap readings or cycle styles.",
+      "Tooltip": "Choose an AMD, Intel or NVIDIA GPU. View load and available temperature readings.",
       "Icon": "imgs/action-gpu",
       "Controllers": [
         "Keypad"

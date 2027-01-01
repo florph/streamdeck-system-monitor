@@ -5,7 +5,16 @@ export type TempUnit = "C" | "F";
 export type PrimaryMetric = "percent" | "temp";
 export type KeyPressAction = "swapPrimary" | "cycleStyle";
 
+export type GpuReading = {
+  id: string;
+  name: string;
+  gpuPercent?: number | null;
+  gpuTempC?: number | null;
+  gpuVramPercent?: number | null;
+};
+
 export type TelemetrySnapshot = {
+  gpus?: GpuReading[];
   ok: boolean;
   error?: string;
   cpuPercent: number;
@@ -24,6 +33,7 @@ export type TelemetrySnapshot = {
 };
 
 export type MetricActionSettings = JsonObject & {
+  gpuId?: string;
   style?: VisualStyle;
   primaryMetric?: PrimaryMetric;
   pressAction?: KeyPressAction;
@@ -32,6 +42,7 @@ export type MetricActionSettings = JsonObject & {
 };
 
 export type OverviewActionSettings = JsonObject & {
+  gpuId?: string;
   tempUnit?: TempUnit;
 };
 

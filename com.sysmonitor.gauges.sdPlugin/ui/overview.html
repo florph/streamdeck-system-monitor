@@ -73,6 +73,13 @@
 <body>
   <div class="section">
     <div class="title">Dashboard Settings</div>
+    <div id="gpu-row" hidden style="margin-bottom: 10px">
+      <div class="row">
+        <label for="gpu-id">Graphics card</label>
+        <select id="gpu-id" style="min-width: 0"><option value="">Automatic</option></select>
+      </div>
+      <div class="hint" id="gpu-hint">Waiting for GPU data…</div>
+    </div>
     <div class="row">
       <label for="tempUnit">Temp Unit</label>
       <select id="tempUnit">
@@ -94,6 +101,7 @@
     <div class="hint" id="cpu-auto-hint"></div>
   </div>
 
+  <script src="gpu-source.js"></script>
   <script src="cpu-source.js"></script>
   <script>
     let ws = null;
@@ -112,11 +120,13 @@
       piUuid = uuid;
       try {
         connectCpuControl(actionInfo);
+        connectGpuSelector(JSON.parse(actionInfo).action);
         settings = JSON.parse(actionInfo).payload?.settings || {};
       } catch {
         settings = {};
       }
       unitEl.value = settings.tempUnit === "F" ? "F" : "C";
+      renderGpuSource(lastGpuSnapshot);
 
       ws = new WebSocket(`ws://127.0.0.1:${port}`);
       ws.onopen = () => {
@@ -128,8 +138,10 @@
         if (msg.event === "didReceiveSettings") {
           settings = msg.payload?.settings || {};
           unitEl.value = settings.tempUnit === "F" ? "F" : "C";
+          renderGpuSource(lastGpuSnapshot);
         } else if (msg.event === "sendToPropertyInspector" && msg.payload?.type === "telemetry") {
           renderCpuSource(msg.payload.snapshot);
+          renderGpuSource(msg.payload.snapshot);
         }
       };
     };

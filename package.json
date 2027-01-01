@@ -2,7 +2,7 @@
   "name": "sysmonitor-gauges-streamdeck",
   "version": "1.4.0",
   "license": "MIT",
-  "description": "Elgato Stream Deck plugin showing graphical CPU Temp & %, GPU Temp & %, and RAM % gauges and live sparkline graphs.",
+  "description": "Elgato Stream Deck plugin showing CPU, AMD/Intel/NVIDIA GPU and RAM gauges with live sparkline graphs.",
   "type": "module",
   "private": true,
   "scripts": {
@@ -11,6 +11,7 @@
     "build:native": "dotnet publish native/SysMonitorHelper/SysMonitorHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=true -p:EnableCompressionInSingleFile=true -o com.sysmonitor.gauges.sdPlugin/bin",
     "build": "npm run build:icons && npm run build:plugin && npm run build:native && npm run build:cpu",
     "package": "npm run build && node scripts/package-plugin.mjs",
+    "test:unit": "node --test test/unit.test.mjs",
     "test": "node --test test/*.test.mjs && dotnet test test/native/SensorTests.csproj",
     "typecheck": "tsc --noEmit",
     "build:cpu": "dotnet publish native/SysMonitorCpu/SysMonitorCpu.csproj -c Release -r win-x64 --self-contained true -p:RestoreLockedMode=true -o com.sysmonitor.gauges.sdPlugin/bin",

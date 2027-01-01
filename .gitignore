@@ -3,6 +3,7 @@ bin/
 obj/
 dist/
 logs/
+test/.compiled/
 *.streamDeckPlugin
 .env
 .env.*

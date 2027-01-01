@@ -12,6 +12,7 @@ internal sealed class TelemetrySnapshotDto
     public double? CpuTempC { get; set; }
     public string CpuTempSource { get; set; } = "unavailable";
     public bool CpuAutoStart { get; set; }
+    public bool CpuReaderOutdated { get; set; }
     public string CpuReaderState { get; set; } = "off";
     public string? CpuTempLabel { get; set; }
     public double? GpuPercent { get; set; }
@@ -107,6 +108,7 @@ internal static class Program
             CpuTempSource = cpuTemp?.Source ?? "unavailable",
             CpuReaderState = status.State,
             CpuAutoStart = reader.AutoStart,
+            CpuReaderOutdated = reader.ReaderOutdated,
             CpuTempLabel = cpuTemp?.Label,
             Gpus = readings,
             GpuPercent = selected?.GpuPercent,

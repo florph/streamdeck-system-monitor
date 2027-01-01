@@ -23,11 +23,12 @@ Requires Windows 10 or 11 on x64 and Stream Deck 6.5 or newer. Both Windows help
 
 Select **GPU Gauge** or **All-in-One Dashboard** and open **Graphics card**. **Automatic** prefers the GPU with the most dedicated video memory among adapters reporting usage. You can choose a different GPU for each key, including two separate keys for integrated and discrete graphics. Graphs keep a separate history for each adapter.
 
-The plugin reads AMD Radeon, Intel Arc, Intel integrated graphics and NVIDIA cards through the Windows graphics driver. It also uses NVML when one NVIDIA GPU is installed. GPU monitoring needs no separate monitoring app and runs independently of the optional CPU reader.
+The plugin reads AMD Radeon, Intel Arc, Intel integrated graphics and NVIDIA cards through the Windows graphics driver. It also uses NVML, matching each NVIDIA card by PCI address when more than one NVIDIA GPU is installed. GPU monitoring needs no separate monitoring app and runs independently of the optional CPU reader.
 
 - Windows reports the busiest GPU engine, so percentages can differ from vendor utilities.
 - A driver may report usage without temperature, especially on integrated graphics. Missing readings show `--%` or `--°`.
-- Restart the plugin after adding or removing a GPU or updating the driver. If a saved card is missing, select another card or **Automatic**.
+- The GPU key and inspector show VRAM usage when the driver reports it.
+- The helper re-enumerates graphics adapters every few seconds, so hot-plug or a driver update should not need a plugin restart. Saved PCI-based GPU ids keep working. If a saved card is missing, select another card or **Automatic**.
 
 ## Enable CPU temperature
 
@@ -35,22 +36,30 @@ Select the CPU key in the Stream Deck app. **Start once** runs the built-in read
 
 The built-in reader uses LibreHardwareMonitor and the bundled HAWK kernel driver. The helper executables are unsigned, so Windows may display an unknown publisher warning. Review the source and the release checksum before granting access. Stream Deck itself can run with normal permissions.
 
-Auto-start copies the CPU reader to a protected folder under Program Files and creates an on-demand Windows task for the signed-in user. The plugin requests the task when it starts. **Stop for now** pauses monitoring until the next launch. **Disable auto-start** removes the task and installed reader after administrator approval. Do this before uninstalling the plugin or replacing the installed reader with a newer version.
+Auto-start copies the CPU reader to a protected folder under Program Files and creates an on-demand Windows task for the signed-in user. The plugin requests the task when it starts. **Stop for now** pauses monitoring until the next launch. **Disable auto-start** removes the task and installed reader after administrator approval. Do this before uninstalling the plugin.
+
+If you update the plugin while auto-start is enabled, the inspector warns when the Program Files reader no longer matches the plugin copy. Disable auto-start, then enable it again so the protected copy is replaced. If a previous install left the Program Files folder behind, enabling auto-start recovers that folder instead of failing because it already exists. The elevated task still never runs from the editable plugin folder, and install still uses the signed-in account SID, administrator approval and reparse-point checks.
 
 If you already run HWiNFO with Shared Memory Support enabled or Core Temp, the plugin can also read those sensors. Neither application is required for the built-in reader. **CPU Temp Source** identifies the selected provider. A missing or unsupported sensor displays `--°`. CPU usage and RAM monitoring work independently.
 
+If the helper stays open but stops writing readings, the keys show missing values and the plugin restarts the helper after a few seconds.
+
 ## Build and test
 
-Use Node.js 22, npm and the .NET 10 SDK. The Windows x64 helpers can be cross-compiled.
+Use Node.js 22, npm and the .NET 10 SDK to build. The Stream Deck manifest still runs the plugin on Node.js 20. The Windows x64 helpers can be cross-compiled.
 
 ```sh
 npm ci
 npm run typecheck
+npm run test:unit
 npm run package
 npm test
+npm run validate
 ```
 
-The Elgato CLI validates and packages the plugin. The installer and its SHA-256 checksum are written to `dist/`. The tests check the packaged files, settings panels, sensor selection, sample transport and automatic startup configuration. Physical sensor readings, Windows elevation and scheduled task execution require Windows hardware to verify.
+`npm run test:unit` covers overview failure rendering, snapshot validation, the telemetry watchdog and command queue, and does not need a packaged tree. `npm test` also runs the packaged inspector, licence and archive checks plus `dotnet test` for the native suite. GitHub Actions runs typecheck, unit tests and native tests on Linux, and packaging, Elgato validation and the full test suite on Windows.
+
+The Elgato CLI validates and packages the plugin. The installer and its SHA-256 checksum are written to `dist/`. The tests check the packaged files, settings panels, sensor selection, sample transport and automatic startup configuration. Physical sensor readings, Windows elevation and scheduled task execution require Windows hardware to verify. The helper executables remain unsigned.
 
 ## Licence and credits
 

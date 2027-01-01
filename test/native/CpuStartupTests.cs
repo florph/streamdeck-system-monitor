@@ -74,4 +74,30 @@ public sealed class CpuStartupTests
         }
         finally { root.Delete(true); }
     }
+
+    [Fact]
+    public void RecoversLeftoverInstallFoldersButRejectsReparsePoints()
+    {
+        Assert.True(CpuStartup.CanRecoverInstallFolder(folderExists: true, isReparsePoint: false));
+        Assert.False(CpuStartup.CanRecoverInstallFolder(folderExists: true, isReparsePoint: true));
+        Assert.False(CpuStartup.CanRecoverInstallFolder(folderExists: false, isReparsePoint: false));
+    }
+
+    [Fact]
+    public void DetectsAVersionMismatchBetweenPluginAndInstalledReaders()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string plugin = Path.Combine(root.FullName, "plugin.exe");
+            string installed = Path.Combine(root.FullName, "installed.exe");
+            File.WriteAllText(plugin, "reader-v2");
+            File.WriteAllText(installed, "reader-v2");
+            Assert.True(CpuStartup.ReadersMatch(plugin, installed));
+            File.WriteAllText(installed, "reader-v1");
+            Assert.False(CpuStartup.ReadersMatch(plugin, installed));
+            Assert.True(CpuStartup.ReadersMatch(plugin, Path.Combine(root.FullName, "missing.exe")));
+        }
+        finally { root.Delete(true); }
+    }
 }

@@ -186,24 +186,26 @@ function renderDualBarsSvg(options: MetricRenderOptions): string {
   return toDataUrl(svg);
 }
 
+function overviewPercent(value: number | null | undefined): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  return Math.round(Math.max(0, Math.min(100, value)));
+}
+
 export function renderOverviewSvg(options: {
-  cpuPercent: number;
+  cpuPercent: number | null;
   cpuTempC?: number | null;
   gpuPercent?: number | null;
   gpuTempC?: number | null;
-  ramPercent: number;
+  ramPercent: number | null;
   tempUnit: TempUnit;
 }): string {
-  const cpuPct = Math.round(Math.max(0, Math.min(100, options.cpuPercent)));
-  const gpuPct =
-    options.gpuPercent !== null && options.gpuPercent !== undefined
-      ? Math.round(Math.max(0, Math.min(100, options.gpuPercent)))
-      : null;
-  const ramPct = Math.round(Math.max(0, Math.min(100, options.ramPercent)));
+  const cpuPct = overviewPercent(options.cpuPercent);
+  const gpuPct = overviewPercent(options.gpuPercent);
+  const ramPct = overviewPercent(options.ramPercent);
 
-  const cpuBar = Math.round((cpuPct / 100) * 116);
+  const cpuBar = cpuPct !== null ? Math.round((cpuPct / 100) * 116) : 0;
   const gpuBar = gpuPct !== null ? Math.round((gpuPct / 100) * 116) : 0;
-  const ramBar = Math.round((ramPct / 100) * 116);
+  const ramBar = ramPct !== null ? Math.round((ramPct / 100) * 116) : 0;
 
   const cpuCol = loadColor(cpuPct, "#38BDF8");
   const gpuCol = gpuPct !== null ? loadColor(gpuPct, "#76B900") : "#5A6472";
@@ -211,13 +213,15 @@ export function renderOverviewSvg(options: {
 
   const cpuTemp = escapeXml(formatTemp(options.cpuTempC, options.tempUnit));
   const gpuTemp = escapeXml(formatTemp(options.gpuTempC, options.tempUnit));
+  const cpuPctText = cpuPct !== null ? `${cpuPct}%` : "--%";
   const gpuPctText = gpuPct !== null ? `${gpuPct}%` : "--%";
+  const ramPctText = ramPct !== null ? `${ramPct}%` : "--%";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">
   <rect x="3" y="3" width="138" height="138" rx="18" fill="#0D1015" stroke="#262D38" stroke-width="2"/>
 
   <text x="14" y="29" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" fill="#38BDF8">CPU</text>
-  <text x="86" y="29" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">${cpuPct}%</text>
+  <text x="86" y="29" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">${cpuPctText}</text>
   <text x="130" y="29" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" fill="${tempColor(options.cpuTempC, "#38BDF8")}">${cpuTemp}</text>
   <rect x="14" y="35" width="116" height="9" rx="4.5" fill="#222936"/>
   <rect x="14" y="35" width="${cpuBar}" height="9" rx="4.5" fill="${cpuCol}"/>
@@ -229,7 +233,7 @@ export function renderOverviewSvg(options: {
   <rect x="14" y="78" width="${gpuBar}" height="9" rx="4.5" fill="${gpuCol}"/>
 
   <text x="14" y="115" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="800" fill="#C084FC">RAM</text>
-  <text x="130" y="115" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">${ramPct}%</text>
+  <text x="130" y="115" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" fill="#FFFFFF">${ramPctText}</text>
   <rect x="14" y="121" width="116" height="9" rx="4.5" fill="#222936"/>
   <rect x="14" y="121" width="${ramBar}" height="9" rx="4.5" fill="${ramCol}"/>
 </svg>`;

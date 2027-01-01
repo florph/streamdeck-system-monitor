@@ -12,7 +12,9 @@ internal sealed class DirectCpuReader
     public Status Current => _status;
 
     public bool AutoStart => _autoStart;
+    public bool ReaderOutdated => _readerOutdated;
     private volatile bool _autoStart;
+    private volatile bool _readerOutdated;
 
     // Setup and removal are explicit. At startup only run an existing task,
     // never request elevation or silently reinstall a missing task.
@@ -25,6 +27,7 @@ internal sealed class DirectCpuReader
     internal void Listen(CpuStartup startup, TextReader commands, Func<CpuStartup?, CancellationToken, Task> run)
     {
         _autoStart = startup.Installed;
+        RefreshOutdated(startup);
         CancellationTokenSource? session = null;
         Task? task = null;
         void Start()
@@ -61,6 +64,12 @@ internal sealed class DirectCpuReader
         }
     }
 
+    private void RefreshOutdated(CpuStartup startup)
+    {
+        string pluginReader = Path.Combine(AppContext.BaseDirectory, "SysMonitorCpu.exe");
+        _readerOutdated = _autoStart && !CpuStartup.ReadersMatch(pluginReader, startup.Reader);
+    }
+
     private bool Configure(CpuStartup startup, bool install)
     {
         _status = new(install ? "installing" : "removing");
@@ -71,6 +80,7 @@ internal sealed class DirectCpuReader
             if (process is null) throw new IOException();
             process.WaitForExit();
             _autoStart = startup.Installed;
+            RefreshOutdated(startup);
             if (process.ExitCode == 3) { _status = new("account"); return false; }
             if (process.ExitCode != 0 || _autoStart != install) throw new IOException();
             _status = new("off");

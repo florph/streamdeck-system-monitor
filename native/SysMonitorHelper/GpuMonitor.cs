@@ -130,11 +130,27 @@ internal sealed class GpuMonitor : IDisposable
         }
         catch (Exception ex) { Console.Error.WriteLine($"GPU enumeration unavailable: {ex.Message}"); }
 
+        var previousDxgiIds = previous.Keys.Where(id => !IsNvmlOnlyId(id)).ToHashSet();
+        bool dxgiUnchanged = previousDxgiIds.SetEquals(next.Select(adapter => adapter.Id));
+        if (dxgiUnchanged && nvml != null)
+        {
+            foreach (var leftover in previous.Values)
+            {
+                if (IsNvmlOnlyId(leftover.Id)) next.Add(leftover);
+                else leftover.Dispose();
+            }
+            adapters.Clear();
+            adapters.AddRange(next);
+            return;
+        }
+
         foreach (var leftover in previous.Values) leftover.Dispose();
         adapters.Clear();
         adapters.AddRange(next);
         RefreshNvml();
     }
+
+    private static bool IsNvmlOnlyId(string id) => id.StartsWith("nvml-", StringComparison.Ordinal);
 
     private void RefreshNvml()
     {

@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const compiledRoot = path.resolve("test/.compiled");
@@ -32,11 +33,15 @@ for (const file of [
   compile(file);
 }
 
-const snapshotModule = await import(path.join(compiledRoot, "src/services/snapshot.js"));
-const renderer = await import(path.join(compiledRoot, "src/services/gauge-renderer.js"));
-const commands = await import(path.join(compiledRoot, "src/services/cpu-commands.js"));
-const settings = await import(path.join(compiledRoot, "src/services/settings-cache.js"));
-const { TelemetryService } = await import(path.join(compiledRoot, "src/services/telemetry-service.js"));
+function compiledUrl(relPath) {
+  return pathToFileURL(path.join(compiledRoot, relPath)).href;
+}
+
+const snapshotModule = await import(compiledUrl("src/services/snapshot.js"));
+const renderer = await import(compiledUrl("src/services/gauge-renderer.js"));
+const commands = await import(compiledUrl("src/services/cpu-commands.js"));
+const settings = await import(compiledUrl("src/services/settings-cache.js"));
+const { TelemetryService } = await import(compiledUrl("src/services/telemetry-service.js"));
 
 function decodeSvg(dataUrl) {
   return decodeURIComponent(dataUrl.replace("data:image/svg+xml;charset=utf8,", ""));
@@ -213,6 +218,40 @@ test("queued CPU commands flush after the helper restarts", async () => {
   const received = [];
   children[1].stdin.on("data", (chunk) => received.push(chunk.toString("utf8")));
   await waitFor(() => received.join("").includes("install-cpu\n"), 500);
+  unsubscribe();
+  service.stop();
+});
+
+test("backpressured stdin write does not send a CPU command twice", async () => {
+  const children = [];
+  const written = [];
+  const service = new TelemetryService({
+    platform: "win32",
+    helperPath: "SysMonitorHelper.exe",
+    helperExists: () => true,
+    spawnHelper: () => {
+      const child = fakeChild();
+      const originalWrite = child.stdin.write.bind(child.stdin);
+      child.stdin.write = (chunk, encoding, cb) => {
+        written.push(String(chunk));
+        originalWrite(chunk, encoding, cb);
+        return false;
+      };
+      children.push(child);
+      return child;
+    },
+    staleMs: 1000,
+    watchdogIntervalMs: 50,
+    restartDelayMs: 20,
+    log: { warn() {}, error() {} },
+  });
+
+  const unsubscribe = service.subscribe(() => {});
+  await waitFor(() => children.length === 1);
+  service.controlCpuReader("start-cpu");
+  children[0].stdin.emit("drain");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(written, ["start-cpu\n"]);
   unsubscribe();
   service.stop();
 });

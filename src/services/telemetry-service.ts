@@ -224,7 +224,10 @@ export class TelemetryService {
     const input = this.child?.stdin;
     this.commands.flush((command) => {
       if (!input?.writable) return false;
-      return input.write(command + "\n");
+      // write() returning false means the chunk was accepted; wait for drain
+      // before sending more, but do not leave this command queued.
+      input.write(command + "\n");
+      return true;
     });
   }
 

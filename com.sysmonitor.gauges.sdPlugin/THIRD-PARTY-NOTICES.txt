@@ -1,4 +1,4 @@
-System Monitor Gauges 1.4.0 — Third-party notices
+System Monitor Gauges 1.4.1 — Third-party notices
 
 The MIT licence in LICENSE.txt covers the original plugin code and artwork.
 The components below retain their own licences. Project source and build instructions
